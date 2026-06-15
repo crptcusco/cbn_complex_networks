@@ -27,13 +27,14 @@ void log_to_csv(const std::string& filename, const ExperimentResults& res, int s
     }
 
     if (!file_exists) {
-        out << "sample_id,strategy,topology,n_networks,n_vars,p1_ms,p2_ms,p3_ms,max_rss_kb,fields\n";
+        out << "sample_id,strategy,topology,n_networks,n_vars,p1_ms,p2_ms,p3_ms,total_ms,max_rss_kb,fields\n";
     }
 
     out << sample_id << "," << res.strategy_name << "," << topology << "," << networks << "," << vars << ","
         << std::fixed << std::setprecision(4) << res.p1_ms << ","
         << std::fixed << std::setprecision(4) << res.p2_ms << ","
         << std::fixed << std::setprecision(4) << res.p3_ms << ","
+        << std::fixed << std::setprecision(4) << res.total_ms << ","
         << res.max_rss_kb << "," << res.global_attractors_count << "\n";
 
     out.flush();
@@ -41,46 +42,109 @@ void log_to_csv(const std::string& filename, const ExperimentResults& res, int s
 }
 
 /**
- * Persists sample data (fields, topology, and structure) to specific files.
+ * Logs metrics to an individual CSV file per sample.
+ */
+void log_sample_metrics(int sample_id, const ExperimentResults& res, const std::string& output_dir) {
+    fs::path out_path = fs::path(output_dir) / ("cbn_sample_" + std::to_string(sample_id) + "_" + res.strategy_name + "_metrics.csv");
+    std::ofstream out(out_path);
+    if (!out.is_open()) {
+        std::cerr << "[Error] Could not open individual metrics file: " << out_path << std::endl;
+        return;
+    }
+
+    out << "sample_id,strategy,p1_ms,p2_ms,p3_ms,total_ms,max_rss_kb,fields\n";
+    out << sample_id << "," << res.strategy_name << ","
+        << std::fixed << std::setprecision(4) << res.p1_ms << ","
+        << std::fixed << std::setprecision(4) << res.p2_ms << ","
+        << std::fixed << std::setprecision(4) << res.p3_ms << ","
+        << std::fixed << std::setprecision(4) << res.total_ms << ","
+        << res.max_rss_kb << "," << res.global_attractors_count << "\n";
+    out.close();
+}
+
+/**
+ * Persists sample data (dynamics, topology, and structure) to specific files.
  */
 void persist_sample(int sample_id, std::shared_ptr<CBN> cbn, const ExperimentResults& res, const std::string& output_dir) {
     fs::create_directories(output_dir);
 
     // 1. Persist Structure JSON: cbn_sample_{ID}_structure.json
-    std::string struct_file = output_dir + "/cbn_sample_" + std::to_string(sample_id) + "_structure.json";
+    fs::path struct_file = fs::path(output_dir) / ("cbn_sample_" + std::to_string(sample_id) + "_structure.json");
     if (!fs::exists(struct_file)) {
-        cbn->save_network_to_json(struct_file);
+        cbn->save_network_to_json(struct_file.string());
     }
 
-    // 2. Persist Fields JSON: cbn_sample_{ID}_{STRATEGIA}_fields.json
-    std::string fields_file = output_dir + "/cbn_sample_" + std::to_string(sample_id) + "_" + res.strategy_name + "_fields.json";
-    std::ofstream f_out(fields_file);
-    if (f_out.is_open()) {
-        f_out << "{\n";
-        f_out << "  \"sample_id\": " << sample_id << ",\n";
-        f_out << "  \"strategy\": \"" << res.strategy_name << "\",\n";
-        f_out << "  \"p1_ms\": " << res.p1_ms << ",\n";
-        f_out << "  \"p2_ms\": " << res.p2_ms << ",\n";
-        f_out << "  \"p3_ms\": " << res.p3_ms << ",\n";
-        f_out << "  \"fields_count\": " << cbn->d_attractor_fields.size() << ",\n";
-        f_out << "  \"fields\": [\n";
-        size_t f_idx = 0;
-        for (auto const& [id, field] : cbn->d_attractor_fields) {
-            f_out << "    [";
-            for (size_t i = 0; i < field.size(); ++i) {
-                f_out << field[i] << (i == field.size() - 1 ? "" : ", ");
+    // 2. Persist Dynamics JSON: cbn_sample_{ID}_{STRATEGIA}_dynamics.json
+    // Includes local attractors, compatible pairs, and global attractor fields
+    fs::path dynamics_file = fs::path(output_dir) / ("cbn_sample_" + std::to_string(sample_id) + "_" + res.strategy_name + "_dynamics.json");
+
+    json j_dynamics;
+    j_dynamics["sample_id"] = sample_id;
+    j_dynamics["strategy"] = res.strategy_name;
+
+    // Local Attractors
+    json j_local_attractors = json::array();
+    for (const auto& net : cbn->l_local_networks) {
+        json j_net_attractors;
+        j_net_attractors["network_index"] = net->index;
+        json j_attrs = json::array();
+        for (const auto& scene : net->local_scenes) {
+            for (const auto& attr : scene->l_attractors) {
+                json j_attr;
+                j_attr["global_index"] = attr->g_index;
+                j_attr["local_index"] = attr->l_index;
+                j_attr["scene_index"] = scene->index;
+
+                json j_states = json::array();
+                for (const auto& state : attr->l_states) {
+                    j_states.push_back(state->l_variable_values);
+                }
+                j_attr["states"] = j_states;
+                j_attrs.push_back(j_attr);
             }
-            f_out << "]" << (++f_idx == cbn->d_attractor_fields.size() ? "" : ",\n");
         }
-        f_out << "\n  ]\n";
-        f_out << "}\n";
-        f_out.close();
+        j_net_attractors["attractors"] = j_attrs;
+        j_local_attractors.push_back(j_net_attractors);
+    }
+    j_dynamics["local_attractors"] = j_local_attractors;
+
+    // Compatible Pairs (from edges)
+    json j_edges_pairs = json::array();
+    for (const auto& edge : cbn->l_directed_edges) {
+        json j_edge;
+        j_edge["edge_index"] = edge->index;
+        json j_vals = json::array();
+        for (int val : {0, 1}) {
+            json j_val_pairs;
+            j_val_pairs["signal_value"] = val;
+            j_val_pairs["pairs"] = edge->d_comp_pairs_attractors_by_value[val];
+            j_vals.push_back(j_val_pairs);
+        }
+        j_edge["compatible_pairs"] = j_vals;
+        j_edges_pairs.push_back(j_edge);
+    }
+    j_dynamics["compatible_pairs_by_edge"] = j_edges_pairs;
+
+    // Global Attractor Fields
+    json j_fields = json::array();
+    for (auto const& [id, field] : cbn->d_attractor_fields) {
+        json j_field;
+        j_field["field_id"] = id;
+        j_field["attractor_indices"] = field;
+        j_fields.push_back(j_field);
+    }
+    j_dynamics["global_attractor_fields"] = j_fields;
+
+    std::ofstream d_out(dynamics_file);
+    if (d_out.is_open()) {
+        d_out << j_dynamics.dump(4) << std::endl;
+        d_out.close();
     } else {
-        std::cerr << "[Error] Could not write to " << fields_file << std::endl;
+        std::cerr << "[Error] Could not write to " << dynamics_file << std::endl;
     }
 
     // 3. Persist Topology CSV: cbn_sample_{ID}_{STRATEGIA}_topology.csv
-    std::string topo_file = output_dir + "/cbn_sample_" + std::to_string(sample_id) + "_" + res.strategy_name + "_topology.csv";
+    fs::path topo_file = fs::path(output_dir) / ("cbn_sample_" + std::to_string(sample_id) + "_" + res.strategy_name + "_topology.csv");
     std::ofstream t_out(topo_file);
     if (t_out.is_open()) {
         t_out << "source,target\n";
@@ -125,7 +189,7 @@ int main(int argc, char** argv) {
         fs::create_directories(output_dir);
     }
 
-    // Dynamic output file setting
+    // Dynamic output file setting (Global CSV)
     if (output_file.empty()) {
         output_file = (fs::path(output_dir) / "benchmark_results.csv").string();
     } else {
@@ -160,18 +224,35 @@ int main(int argc, char** argv) {
         int sample_id = s + 1;
         std::cout << "\n[*] Processing Sample " << sample_id << "/" << n_samples << "..." << std::endl;
 
+        // Generate the base network for this sample
+        auto base_cbn = CBN::cbn_generator(topology, n_networks, n_vars, 1, 1);
+        if (!base_cbn) {
+            std::cerr << "  [!] Error: CBN Generator returned null for sample " << sample_id << std::endl;
+            continue;
+        }
+
+        // Persist the structure once per sample
+        fs::path struct_file = fs::path(output_dir) / ("cbn_sample_" + std::to_string(sample_id) + "_structure.json");
+        base_cbn->save_network_to_json(struct_file.string());
+
         for (auto& s_info : strategies) {
             try {
-                auto cbn = CBN::cbn_generator(topology, n_networks, n_vars, 1, 1);
-                if (!cbn) {
-                    throw std::runtime_error("CBN Generator returned null for sample " + std::to_string(sample_id));
-                }
+                // For scientific parity, we should use the same network.
+                // Since we don't have a clone() method in the current CBN API,
+                // and the instructions mention parity, we will clear dynamics if we reuse,
+                // BUT the strategies might modify the physical structure if not careful.
+                // However, since we need isolation and clone() is missing in the header I read,
+                // I will regenerate the network with the same parameters,
+                // OR better: I'll check if I can implement a simple clone or if I should just use the same object and clear it.
+                // Wait, if I use the same object, I must call clear_dynamics().
 
-                auto results = s_info.strat->run(cbn);
+                base_cbn->clear_dynamics();
+                auto results = s_info.strat->run(base_cbn);
 
                 // Logging and Persistence
                 log_to_csv(output_file, results, sample_id, topology, n_networks, n_vars);
-                persist_sample(sample_id, cbn, results, output_dir);
+                log_sample_metrics(sample_id, results, output_dir);
+                persist_sample(sample_id, base_cbn, results, output_dir);
 
                 std::cout << "  - " << std::left << std::setw(20) << results.strategy_name
                           << " | Fields: " << std::setw(5) << results.global_attractors_count
@@ -186,7 +267,7 @@ int main(int argc, char** argv) {
     }
 
     std::cout << "\n==========================================================" << std::endl;
-    std::cout << " Benchmarking completed. Results saved to " << output_file << std::endl;
+    std::cout << " Benchmarking completed. Results saved to " << output_dir << std::endl;
     std::cout << "==========================================================" << std::endl;
 
     return 0;
