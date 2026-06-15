@@ -1,7 +1,13 @@
-#include <iostream>
+#include "cbnetwork/cbnetwork.hpp"
+#include "cbnetwork/experiment_strategies.hpp"
+#include "nlohmann/json.hpp"
+#include <filesystem>
 #include <fstream>
-#include <vector>
+#include <iomanip>
+#include <iostream>
 #include <memory>
+#include <sstream> // Necesario para construir la cadena
+#include <stdexcept>
 #include <string>
 #include <iomanip>
 #include <filesystem>
@@ -39,6 +45,9 @@ void log_to_csv(const std::string& filename, const ExperimentResults& res, int s
 
     out.flush();
     out.close();
+  } else {
+    std::cerr << "[Error] Could not write to " << filepath << std::endl;
+  }
 }
 
 /**
@@ -181,6 +190,7 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+  }
 
     // Dynamic output directory creation
     if (output_dir.empty()) {
@@ -265,6 +275,7 @@ int main(int argc, char** argv) {
             }
         }
     }
+  }
 
     std::cout << "\n==========================================================" << std::endl;
     std::cout << " Benchmarking completed. Results saved to " << output_dir << std::endl;

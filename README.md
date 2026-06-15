@@ -68,6 +68,12 @@ All detailed files are saved in the directory specified by `--dir`.
 - `experiment_strategies.hpp`: Strategy pattern implementation for different execution paradigms.
 - `examples/`: Utility programs and benchmarking drivers.
 
+## Scientific Rigor & Reproducibility
+This engine implements a **Scientific Parity Protocol**:
+- **Deterministic Seeding:** Every sample generated via `cbn_generator` ensures consistent topological initialization for comparative strategy benchmarking.
+- **Deep Cloning:** All strategy executions operate on deep-cloned instances to prevent state pollution, ensuring isolated metric measurement.
+- **Data Persistence:** Automatically generates granular JSON/CSV artifacts for post-hoc statistical analysis and verification.
+
 ## License
 
 This project is part of doctoral research at UFABC. All rights reserved.
