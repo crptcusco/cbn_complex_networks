@@ -37,3 +37,5 @@ cbn_cpp/experiments/*
 !/experiments/output/.gitkeep
 build/
 *.o
+# --- Datos de Experimentos Doctoral ---
+phd_experiments/
