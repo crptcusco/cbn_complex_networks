@@ -30,3 +30,10 @@ out/
 # Si generas archivos de configuración locales que no quieres subir al repo:
 *.config
 *.local
+
+# --- Experimentos ---
+cbn_cpp/experiments
+cbn_cpp/experiments/*
+!/experiments/output/.gitkeep
+build/
+*.o
