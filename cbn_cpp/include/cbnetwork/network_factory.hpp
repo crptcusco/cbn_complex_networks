@@ -24,6 +24,7 @@ struct ExperimentConfig {
 class NetworkFactory {
 public:
     static std::shared_ptr<CBN> create_from_config(const ExperimentConfig& config);
+    static std::shared_ptr<CBN> load_from_json(const std::string& filepath);
 };
 
 } // namespace cbnetwork
