@@ -741,6 +741,70 @@ void CBN::save_attractor_fields_to_json(const std::string& filepath) {
     out << j_fields.dump(4) << std::endl;
 }
 
+void CBN::save_attractors_json(const std::string& filepath) {
+    using json = nlohmann::json;
+    json j_local_attractors = json::array();
+    for (const auto& net : l_local_networks) {
+        json j_net_attractors;
+        j_net_attractors["network_index"] = net->index;
+        json j_attrs = json::array();
+        for (const auto& scene : net->local_scenes) {
+            for (const auto& attr : scene->l_attractors) {
+                json j_attr;
+                j_attr["global_index"] = attr->g_index;
+                j_attr["local_index"] = attr->l_index;
+                j_attr["scene_index"] = scene->index;
+                j_attr["scene_values"] = scene->l_values;
+
+                json j_states = json::array();
+                for (const auto& state : attr->l_states) {
+                    j_states.push_back(state->l_variable_values);
+                }
+                j_attr["states"] = j_states;
+                j_attrs.push_back(j_attr);
+            }
+        }
+        j_net_attractors["attractors"] = j_attrs;
+        j_local_attractors.push_back(j_net_attractors);
+    }
+    std::ofstream out(filepath);
+    out << j_local_attractors.dump(4) << std::endl;
+}
+
+void CBN::save_pairs_json(const std::string& filepath) {
+    using json = nlohmann::json;
+    json j_edges_pairs = json::array();
+    for (const auto& edge : l_directed_edges) {
+        json j_edge;
+        j_edge["edge_index"] = edge->index;
+        json j_vals = json::array();
+        for (int val : {0, 1}) {
+            json j_val_pairs;
+            j_val_pairs["signal_value"] = val;
+            j_val_pairs["pairs"] = edge->d_comp_pairs_attractors_by_value[val];
+            j_vals.push_back(j_val_pairs);
+        }
+        j_edge["compatible_pairs"] = j_vals;
+        j_edges_pairs.push_back(j_edge);
+    }
+    std::ofstream out(filepath);
+    out << j_edges_pairs.dump(4) << std::endl;
+}
+
+void CBN::save_fields_json(const std::string& filepath) {
+    using json = nlohmann::json;
+    json j_fields = json::array();
+    for (auto const& [id, field] : d_attractor_fields) {
+        json j_field;
+        j_field["field_id"] = id;
+        j_field["attractor_indices"] = field;
+        // Grouping by global scene is implicit if multiple fields exist
+        j_fields.push_back(j_field);
+    }
+    std::ofstream out(filepath);
+    out << j_fields.dump(4) << std::endl;
+}
+
 void CBN::clear_dynamics() {
     d_local_attractors.clear();
     d_local_attractors_ptr.clear();

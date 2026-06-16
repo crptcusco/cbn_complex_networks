@@ -99,6 +99,9 @@ public:
 
     void save_attractor_fields_to_json(const std::string& filepath);
     void save_network_to_json(const std::string& filepath) const;
+    void save_attractors_json(const std::string& filepath);
+    void save_pairs_json(const std::string& filepath);
+    void save_fields_json(const std::string& filepath);
     void clear_dynamics();
     double calculate_canalization_density() const;
 
